@@ -45,14 +45,15 @@ if (event.event === 'charge.success') {
             }
 
             console.log(`Successfully verified and updated reference: ${paymentReference}`);
+            
             return NextResponse.json({ message: 'Webhook processed and cart cleared' }, { status: 200 });
         }
 
         // Always acknowledge Paystack with a clean 200 statement so they don't loop retry operations
-//         return new NextResponse("Event Logged", { status: 200 })
+        return new NextResponse("Event Logged", { status: 200 })
 
-//     } catch (error) {
-//         console.error("Paystack Webhook Failure Event:", error)
-//         return NextResponse.json({ error: "Webhook Handler Crashed" }, { status: 500 })
-//     }
-// }
+    } catch (error) {
+        console.error("Paystack Webhook Failure Event:", error)
+        return NextResponse.json({ error: "Webhook Handler Crashed" }, { status: 500 })
+    }
+}
