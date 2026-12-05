@@ -22,6 +22,10 @@ export async function POST(request) {
             return NextResponse.json({ error: "Missing order information" }, { status: 400 })
         }
 
+        if (paymentMethod !== PaymentMethod.PAYSTACK) {
+            return NextResponse.json({ error: "Unsupported payment method" }, { status: 400 })
+        }
+
         // Validate address ownership
         const address = await prisma.address.findFirst({
             where: { id: addressId, userId }
@@ -104,7 +108,7 @@ export async function POST(request) {
 
         // Calculate split shipping fee distribution metrics (5000 naira total shipping)
         const totalVendors = ordersByStore.size
-        const shippingPerVendor = (!isMemberPlan && totalVendors > 0) ? (5000 / totalVendors) : 0
+//        const shippingPerVendor = (!isMemberPlan && totalVendors > 0) ? (5000 / totalVendors) : 0
 
         // Fetch user's primary email address
         const email = clerkUser.emailAddresses[0]?.emailAddress;
@@ -138,7 +142,7 @@ export async function POST(request) {
                     total -= (total * coupon.discount) / 100
                 }
 
-                total += shippingPerVendor
+//                total += shippingPerVendor
                 total = Number(total.toFixed(2))
                 fullAmount += total
 
@@ -178,12 +182,12 @@ export async function POST(request) {
             }
 
             // Wipe checkout cart parameters clean
-            if (paymentMethod === 'COD') {
-                await tx.user.update({
-                    where: { id: userId },
-                    data: { cart: {} }
-                })
-            }
+            // if (paymentMethod === 'COD') {
+            //     await tx.user.update({
+            //         where: { id: userId },
+            //         data: { cart: {} }
+            //     })
+            // }
         })
 
         // 🟢 STEP 2: Handle Paystack API session initialization

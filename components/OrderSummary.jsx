@@ -1,7 +1,7 @@
 "use client";
 
 import { PlusIcon, SquarePenIcon, XIcon } from 'lucide-react';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import AddressModal from './AddressModal';
 import { useDispatch, useSelector } from 'react-redux';
 import toast from 'react-hot-toast';
@@ -19,20 +19,24 @@ const OrderSummary = ({ totalPrice, items }) => {
     const currency = process.env.NEXT_PUBLIC_CURRENCY_SYMBOL || '₦';
     const addressList = useSelector(state => state.address.list);
 
-    const [paymentMethod, setPaymentMethod] = useState('COD');
+    const [paymentMethod, setPaymentMethod] = useState('PAYSTACK');
     const [selectedAddress, setSelectedAddress] = useState(null);
     const [showAddressModal, setShowAddressModal] = useState(false);
     const [couponCodeInput, setCouponCodeInput] = useState('');
     const [coupon, setCoupon] = useState('');
     const [loading, setLoading] = useState(false);
+    const [contactPhone, setContactPhone] = useState('');
+
+    useEffect(() => {
+        setContactPhone(selectedAddress?.phone || '');
+    }, [selectedAddress]);
 
     // 1. Determine shipping fee based on user plan (Clerk publicMetadata or plan status)
-    const isPlusUser = user?.publicMetadata?.plan === 'plus'; 
-    const shippingFee = isPlusUser ? 0 : 5000;
+    // const isPlusUser = user?.publicMetadata?.plan === 'plus'; 
 
     // 2. Calculate discount and final total cleanly
     const discountAmount = coupon ? (coupon.discount / 100) * totalPrice : 0;
-    const finalTotal = totalPrice + shippingFee - discountAmount;
+    const finalTotal = totalPrice - discountAmount;
 
     const handleCouponCode = async (event) => {
         event.preventDefault();
@@ -63,7 +67,6 @@ const OrderSummary = ({ totalPrice, items }) => {
                 addressId: selectedAddress.id,
                 paymentMethod,
                 items,
-                shippingFee: Number(shippingFee),
                 totalAmount: Number(finalTotal),
                 ...(coupon && { couponCode: coupon.code })
             };
@@ -139,11 +142,6 @@ const OrderSummary = ({ totalPrice, items }) => {
             <h2 className='text-xl font-medium text-slate-600'>Payment Summary</h2>
             <p className='text-slate-400 text-xs my-4'>Payment Method</p>
             
-            <div className='flex gap-2 items-center'>
-                <input type="radio" id="COD" onChange={() => setPaymentMethod('COD')} checked={paymentMethod === 'COD'} disabled={loading} className='accent-gray-500' />
-                <label htmlFor="COD" className='cursor-pointer'>COD</label>
-            </div>
-            
             <div className='flex gap-2 items-center mt-1'>
                 <input type="radio" id="PAYSTACK" name='payment' onChange={() => setPaymentMethod('PAYSTACK')} checked={paymentMethod === 'PAYSTACK'} disabled={loading} className='accent-gray-500' />
                 <label htmlFor="PAYSTACK" className='cursor-pointer'>Pay with Paystack</label>
@@ -170,17 +168,33 @@ const OrderSummary = ({ totalPrice, items }) => {
                     </div>
                 )}
             </div>
+
+            <div className="my-4">
+                <label className="block mb-2 text-slate-500">
+                    Contact Phone Number
+                </label>
+
+                <input 
+                    type="text" 
+                    placeholder="Enter your phone number" 
+                    className="border border-slate-300 p-2 w-full my-3 outline-none rounded bg-white"
+                    value={contactPhone}
+                    onChange={(e) => setContactPhone(e.target.value)}
+                />
+
+                <p className="text-xs text-slate-400 mt-1">
+                    We will contact you on this number to arrange delivery. Please ensure it is accurate and reachable.
+                </p>
+            </div>
             
             <div className='pb-4 border-b border-slate-200'>
                 <div className='flex justify-between'>
                     <div className='flex flex-col gap-1 text-slate-400'>
                         <p>Subtotal:</p>
-                        <p>Shipping:</p>
                         {coupon && <p>Coupon:</p>}
                     </div>
                     <div className='flex flex-col gap-1 font-medium text-right'>
                         <p>{currency}{totalPrice.toLocaleString()}</p>
-                        <p>{shippingFee === 0 ? 'Free' : `${currency}${shippingFee.toLocaleString()}`}</p>
                         {coupon && <p>{`-${currency}${discountAmount.toLocaleString()}`}</p>}
                     </div>
                 </div>
