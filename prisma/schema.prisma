@@ -52,6 +52,7 @@ model Order {
   isCouponUsed  Boolean       @default(false)
   coupon        Json          @default("{}")
   address       Address       @relation(fields: [addressId], references: [id])
+  contactPhone  String?
   store         Store         @relation(fields: [storeId], references: [id])
   user          User          @relation("BuyerRelation", fields: [userId], references: [id])
   orderItems    OrderItem[]

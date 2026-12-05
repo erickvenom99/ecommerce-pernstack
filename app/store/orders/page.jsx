@@ -134,7 +134,19 @@ export default function StoreOrders() {
                             <h3 className="font-semibold mb-2">Customer Details</h3>
                             <p><span className="text-green-700">Name:</span> {selectedOrder.user?.name}</p>
                             <p><span className="text-green-700">Email:</span> {selectedOrder.user?.email}</p>
-                            <p><span className="text-green-700">Phone:</span> {selectedOrder.address?.phone}</p>
+                            <p>
+                                <span className="text-green-700">Order Contact Phone:</span> {selectedOrder.contactPhone ? (
+                                    <a
+                                        href={`tel:${selectedOrder.contactPhone}`}
+                                        className="text-blue-600 hover:underline"
+                                        onClick={(e) => e.stopPropagation()}                                
+                                    >
+                                        {selectedOrder.contactPhone}
+                                    </a>
+                                ): (
+                                    <span className="text-gray-400">Not recorded for this order</span>
+                                )}
+                            </p>
                             <p><span className="text-green-700">Address:</span> {`${selectedOrder.address?.street}, ${selectedOrder.address?.city}, ${selectedOrder.address?.state}, ${selectedOrder.address?.zip}, ${selectedOrder.address?.country}`}</p>
                         </div>
 

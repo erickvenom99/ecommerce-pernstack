@@ -61,10 +61,21 @@ const OrderSummary = ({ totalPrice, items }) => {
             if (!user) return toast.error('Please login to place order');
             if (!selectedAddress) return toast.error('Please select an address to place order');
 
+            const phoneDigits = contactPhone.replace(/\D/g, '');
+
+            if (
+                !/^[+()\d\s.-]+$/.test(contactPhone.trim()) ||
+                phoneDigits.length < 10 ||
+                phoneDigits.length > 15
+            ) {
+                return toast.error('Please enter a valid contact phone number');
+            }
+
             setLoading(true);
             const token = await getToken();
             const orderData = {
                 addressId: selectedAddress.id,
+                contactPhone: contactPhone.trim(),
                 paymentMethod,
                 items,
                 totalAmount: Number(finalTotal),
@@ -175,7 +186,9 @@ const OrderSummary = ({ totalPrice, items }) => {
                 </label>
 
                 <input 
-                    type="text" 
+                    type="tel"
+                    required
+                    disabled={loading || !selectedAddress} 
                     placeholder="Enter your phone number" 
                     className="border border-slate-300 p-2 w-full my-3 outline-none rounded bg-white"
                     value={contactPhone}

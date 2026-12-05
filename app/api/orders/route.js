@@ -15,7 +15,7 @@ export async function POST(request) {
         }
 
         const body = await request.json()
-        const { addressId, couponCode, paymentMethod, items } = body
+        const { addressId, couponCode, paymentMethod, items, contactPhone } = body
 
         // Validate structural inputs
         if (!addressId || !paymentMethod || !Array.isArray(items) || items.length === 0) {
@@ -63,6 +63,22 @@ export async function POST(request) {
             }
         }
 
+        const normalizedContactPhone = 
+            typeof contactPhone === 'string' ? contactPhone.trim() : '';
+        
+        const phoneDigits = normalizedContactPhone.replace(/\D/g, '');
+
+        if (
+            !/^[+()\d\s.-]+$/.test(normalizedContactPhone) ||
+            phoneDigits.length < 10 ||
+            phoneDigits.length > 15
+        ) {
+            return NextResponse.json(
+                {error: "Please provide a valid contact phone number"},
+                {status: 400}
+            )
+        }
+
         const isMemberPlan = has({ plan: "plus" })
 
         if (coupon?.forMember && !isMemberPlan) {
@@ -107,7 +123,7 @@ export async function POST(request) {
         }
 
         // Calculate split shipping fee distribution metrics (5000 naira total shipping)
-        const totalVendors = ordersByStore.size
+        //const totalVendors = ordersByStore.size
 //        const shippingPerVendor = (!isMemberPlan && totalVendors > 0) ? (5000 / totalVendors) : 0
 
         // Fetch user's primary email address
@@ -134,6 +150,11 @@ export async function POST(request) {
 
         // 🟢 Run transactional database operations cleanly without network request deadlocks
         await prisma.$transaction(async (tx) => {
+
+            await tx.address.update({
+                where: {id: addressId},
+                data: { phone: normalizedContactPhone }
+            })
 
             for (const [storeId, sellerItems] of ordersByStore.entries()) {
                 let total = sellerItems.reduce((acc, item) => acc + (item.price * item.quantity), 0)
@@ -165,6 +186,7 @@ export async function POST(request) {
                         addressId,
                         total,
                         paymentMethod,
+                        contactPhone: normalizedContactPhone,
                         isCouponUsed: Boolean(coupon),
                         coupon: coupon ? coupon : null,
                         paymentReference: paymentMethod === 'PAYSTACK' ? reference : null, 
