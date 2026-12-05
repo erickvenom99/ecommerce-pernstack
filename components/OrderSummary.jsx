@@ -1,7 +1,7 @@
 "use client";
 
 import { PlusIcon, SquarePenIcon, XIcon } from 'lucide-react';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import AddressModal from './AddressModal';
 import { useDispatch, useSelector } from 'react-redux';
 import toast from 'react-hot-toast';
@@ -19,20 +19,24 @@ const OrderSummary = ({ totalPrice, items }) => {
     const currency = process.env.NEXT_PUBLIC_CURRENCY_SYMBOL || '₦';
     const addressList = useSelector(state => state.address.list);
 
-    const [paymentMethod, setPaymentMethod] = useState('COD');
+    const [paymentMethod, setPaymentMethod] = useState('PAYSTACK');
     const [selectedAddress, setSelectedAddress] = useState(null);
     const [showAddressModal, setShowAddressModal] = useState(false);
     const [couponCodeInput, setCouponCodeInput] = useState('');
     const [coupon, setCoupon] = useState('');
     const [loading, setLoading] = useState(false);
+    const [contactPhone, setContactPhone] = useState('');
+
+    useEffect(() => {
+        setContactPhone(selectedAddress?.phone || '');
+    }, [selectedAddress]);
 
     // 1. Determine shipping fee based on user plan (Clerk publicMetadata or plan status)
-    const isPlusUser = user?.publicMetadata?.plan === 'plus'; 
-    const shippingFee = isPlusUser ? 0 : 5000;
+    // const isPlusUser = user?.publicMetadata?.plan === 'plus'; 
 
     // 2. Calculate discount and final total cleanly
     const discountAmount = coupon ? (coupon.discount / 100) * totalPrice : 0;
-    const finalTotal = totalPrice + shippingFee - discountAmount;
+    const finalTotal = totalPrice - discountAmount;
 
     const handleCouponCode = async (event) => {
         event.preventDefault();
@@ -51,21 +55,33 @@ const OrderSummary = ({ totalPrice, items }) => {
 
     const handlePlaceOrder = async (e) => {
         e.preventDefault();
+        if (loading) return;
+
         try {
             if (!user) return toast.error('Please login to place order');
             if (!selectedAddress) return toast.error('Please select an address to place order');
-            
+
+            const phoneDigits = contactPhone.replace(/\D/g, '');
+
+            if (
+                !/^[+()\d\s.-]+$/.test(contactPhone.trim()) ||
+                phoneDigits.length < 10 ||
+                phoneDigits.length > 15
+            ) {
+                return toast.error('Please enter a valid contact phone number');
+            }
+
             setLoading(true);
             const token = await getToken();
             const orderData = {
                 addressId: selectedAddress.id,
+                contactPhone: contactPhone.trim(),
                 paymentMethod,
                 items,
-                shippingFee: Number(shippingFee),
                 totalAmount: Number(finalTotal),
                 ...(coupon && { couponCode: coupon.code })
             };
-            
+
             const res = await axios.post('/api/orders', orderData, {
                 headers: { Authorization: `Bearer ${token}` }
             });
@@ -75,17 +91,39 @@ const OrderSummary = ({ totalPrice, items }) => {
                 if (!session || !session.access_code) {
                     throw new Error('Failed to provision secure Paystack authorization codes');
                 }
-                
+
                 const { default: PaystackPop } = await import('@paystack/inline-js');
                 const popup = new PaystackPop();
 
                 popup.resumeTransaction(session.access_code, {
-                    onSuccess: () => {
-                        toast.success('Payment completed successfully!');
-                        dispatch(clearCart());
-                        dispatch(fetchCart({ getToken }));
-                        setLoading(false);
-                        router.push('/orders');
+                    onSuccess: async (transaction) => {
+                        const toastId = toast.loading('Confirming your payment...');
+                        try {
+                            const freshToken = await getToken();
+                            const reference = transaction?.reference || session.reference;
+
+                            await axios.post(
+                                '/api/orders/verify',
+                                { reference },
+                                { headers: { Authorization: `Bearer ${freshToken}` } }
+                            );
+
+                            toast.success('Payment verified! Order placed.', { id: toastId });
+                            dispatch(clearCart());
+                            setLoading(false);
+                            router.push('/orders');
+                            router.refresh();
+                        } catch (verifyError) {
+                            toast.error(
+                                verifyError?.response?.data?.error ||
+                                'Payment received, syncing order status...',
+                                { id: toastId }
+                            );
+                            dispatch(clearCart());
+                            setLoading(false);
+                            router.push('/orders');
+                            router.refresh();
+                        }
                     },
                     onCancel: () => {
                         toast.error("Transaction window closed. Items are safely saved in your cart.");
@@ -98,12 +136,12 @@ const OrderSummary = ({ totalPrice, items }) => {
                 });
 
             } else {
-                toast.success(res.data.message);
+                toast.success(res.data.message || 'Order Placed!');
                 dispatch(clearCart());
-                dispatch(fetchCart({ getToken }));
                 setLoading(false);
                 router.push('/orders');
-            } 
+                router.refresh();
+            }
         } catch (error) {
             setLoading(false);
             toast.error(error?.response?.data?.error || error.message);
@@ -114,11 +152,6 @@ const OrderSummary = ({ totalPrice, items }) => {
         <div className='w-full max-w-lg lg:max-w-[340px] bg-slate-50/30 border border-slate-200 text-slate-500 text-sm rounded-xl p-7'>
             <h2 className='text-xl font-medium text-slate-600'>Payment Summary</h2>
             <p className='text-slate-400 text-xs my-4'>Payment Method</p>
-            
-            <div className='flex gap-2 items-center'>
-                <input type="radio" id="COD" onChange={() => setPaymentMethod('COD')} checked={paymentMethod === 'COD'} disabled={loading} className='accent-gray-500' />
-                <label htmlFor="COD" className='cursor-pointer'>COD</label>
-            </div>
             
             <div className='flex gap-2 items-center mt-1'>
                 <input type="radio" id="PAYSTACK" name='payment' onChange={() => setPaymentMethod('PAYSTACK')} checked={paymentMethod === 'PAYSTACK'} disabled={loading} className='accent-gray-500' />
@@ -146,17 +179,35 @@ const OrderSummary = ({ totalPrice, items }) => {
                     </div>
                 )}
             </div>
+
+            <div className="my-4">
+                <label className="block mb-2 text-slate-500">
+                    Contact Phone Number
+                </label>
+
+                <input 
+                    type="tel"
+                    required
+                    disabled={loading || !selectedAddress} 
+                    placeholder="Enter your phone number" 
+                    className="border border-slate-300 p-2 w-full my-3 outline-none rounded bg-white"
+                    value={contactPhone}
+                    onChange={(e) => setContactPhone(e.target.value)}
+                />
+
+                <p className="text-xs text-slate-400 mt-1">
+                    We will contact you on this number to arrange delivery. Please ensure it is accurate and reachable.
+                </p>
+            </div>
             
             <div className='pb-4 border-b border-slate-200'>
                 <div className='flex justify-between'>
                     <div className='flex flex-col gap-1 text-slate-400'>
                         <p>Subtotal:</p>
-                        <p>Shipping:</p>
                         {coupon && <p>Coupon:</p>}
                     </div>
                     <div className='flex flex-col gap-1 font-medium text-right'>
                         <p>{currency}{totalPrice.toLocaleString()}</p>
-                        <p>{shippingFee === 0 ? 'Free' : `${currency}${shippingFee.toLocaleString()}`}</p>
                         {coupon && <p>{`-${currency}${discountAmount.toLocaleString()}`}</p>}
                     </div>
                 </div>
@@ -181,16 +232,8 @@ const OrderSummary = ({ totalPrice, items }) => {
                 </p>
             </div>
             
-            <button 
-                onClick={e => {
-                    if (!loading) {
-                        toast.promise(handlePlaceOrder(e), {
-                            loading: paymentMethod === 'PAYSTACK' ? 'Verifying inventory levels...' : 'Placing Order...',
-                            success: paymentMethod === 'PAYSTACK' ? 'Redirecting to payment operator...' : 'Order Placed!',
-                            error: 'Failed to process order'
-                        });
-                    }
-                }} 
+            <button
+                onClick={handlePlaceOrder}
                 disabled={loading || items.length === 0}
                 className={`w-full text-white py-2.5 rounded active:scale-95 transition-all disabled:opacity-50 font-medium cursor-pointer ${
                     paymentMethod === 'PAYSTACK' && !loading ? 'bg-green-500 hover:bg-teal-700' : 'bg-amber-500 hover:bg-slate-900'

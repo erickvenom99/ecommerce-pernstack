@@ -15,11 +15,15 @@ export async function POST(request) {
         }
 
         const body = await request.json()
-        const { addressId, couponCode, paymentMethod, items } = body
+        const { addressId, couponCode, paymentMethod, items, contactPhone } = body
 
         // Validate structural inputs
         if (!addressId || !paymentMethod || !Array.isArray(items) || items.length === 0) {
             return NextResponse.json({ error: "Missing order information" }, { status: 400 })
+        }
+
+        if (paymentMethod !== PaymentMethod.PAYSTACK) {
+            return NextResponse.json({ error: "Unsupported payment method" }, { status: 400 })
         }
 
         // Validate address ownership
@@ -57,6 +61,22 @@ export async function POST(request) {
                     return NextResponse.json({ error: "Coupon is for new users only" }, { status: 400 })
                 }
             }
+        }
+
+        const normalizedContactPhone = 
+            typeof contactPhone === 'string' ? contactPhone.trim() : '';
+        
+        const phoneDigits = normalizedContactPhone.replace(/\D/g, '');
+
+        if (
+            !/^[+()\d\s.-]+$/.test(normalizedContactPhone) ||
+            phoneDigits.length < 10 ||
+            phoneDigits.length > 15
+        ) {
+            return NextResponse.json(
+                {error: "Please provide a valid contact phone number"},
+                {status: 400}
+            )
         }
 
         const isMemberPlan = has({ plan: "plus" })
@@ -103,8 +123,8 @@ export async function POST(request) {
         }
 
         // Calculate split shipping fee distribution metrics (5000 naira total shipping)
-        const totalVendors = ordersByStore.size
-        const shippingPerVendor = (!isMemberPlan && totalVendors > 0) ? (5000 / totalVendors) : 0
+        //const totalVendors = ordersByStore.size
+//        const shippingPerVendor = (!isMemberPlan && totalVendors > 0) ? (5000 / totalVendors) : 0
 
         // Fetch user's primary email address
         const email = clerkUser.emailAddresses[0]?.emailAddress;
@@ -131,6 +151,11 @@ export async function POST(request) {
         // 🟢 Run transactional database operations cleanly without network request deadlocks
         await prisma.$transaction(async (tx) => {
 
+            await tx.address.update({
+                where: {id: addressId},
+                data: { phone: normalizedContactPhone }
+            })
+
             for (const [storeId, sellerItems] of ordersByStore.entries()) {
                 let total = sellerItems.reduce((acc, item) => acc + (item.price * item.quantity), 0)
 
@@ -138,7 +163,7 @@ export async function POST(request) {
                     total -= (total * coupon.discount) / 100
                 }
 
-                total += shippingPerVendor
+//                total += shippingPerVendor
                 total = Number(total.toFixed(2))
                 fullAmount += total
 
@@ -161,6 +186,7 @@ export async function POST(request) {
                         addressId,
                         total,
                         paymentMethod,
+                        contactPhone: normalizedContactPhone,
                         isCouponUsed: Boolean(coupon),
                         coupon: coupon ? coupon : null,
                         paymentReference: paymentMethod === 'PAYSTACK' ? reference : null, 
@@ -178,12 +204,12 @@ export async function POST(request) {
             }
 
             // Wipe checkout cart parameters clean
-            if (paymentMethod === 'COD') {
-                await tx.user.update({
-                    where: { id: userId },
-                    data: { cart: {} }
-                })
-            }
+            // if (paymentMethod === 'COD') {
+            //     await tx.user.update({
+            //         where: { id: userId },
+            //         data: { cart: {} }
+            //     })
+            // }
         })
 
         // 🟢 STEP 2: Handle Paystack API session initialization
